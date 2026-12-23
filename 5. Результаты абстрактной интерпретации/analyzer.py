@@ -1,10 +1,7 @@
-"""Абстрактная интерпретация подпрограммы на Python (область знаков).
+"""Анализ знаков переменных в функции на Python (абстрактная интерпретация).
 
-Анализатор разбирает исходный код (модуль ast) и вычисляет абстрактные значения переменных:
-подмножества {−, 0, +}.
-
-Поддерживаются: присваивания, if/elif/else, while, return, выражения с +, -, *, унарным минусом,
-условия вида «переменная <op> константа» (с уточнением значений по ветвям).
+Программа читает код функции и считает, какие знаки может иметь каждая переменная:
+минус (-), ноль (0), плюс (+). Умеет присваивания, if/elif/else, while и return.
 """
 
 from __future__ import annotations
@@ -18,9 +15,7 @@ from typing import Optional
 INF = float("inf")
 
 
-# ============================================================================
-# Область знаков
-# ============================================================================
+# область знаков: значение это набор из знаков -, 0, +
 class SignDomain:
     name = "знаки"
     TOP = frozenset("-0+")
@@ -75,7 +70,7 @@ class SignDomain:
                 out.add("0" if "0" in (p, q) else "+" if p == q else "-")
         return frozenset(out)
 
-    # более точные +1 / -1 (знаки сами по себе их не различают)
+    # плюс один и минус один считаем отдельно, иначе теряется точность
     def succ(self, a):
         out = set()
         for s in a:
@@ -117,7 +112,7 @@ class SignDomain:
 
 
 def _range_intersects(lo, hi, op: str, c: int) -> bool:
-    """Есть ли целое n в [lo, hi], для которого верно «n op c»."""
+    """Есть ли в отрезке [lo, hi] такое целое n, что n op c верно."""
     if op == "<":
         hi = min(hi, c - 1)
     elif op == "<=":
@@ -135,9 +130,7 @@ def _range_intersects(lo, hi, op: str, c: int) -> bool:
     return lo <= hi
 
 
-# ============================================================================
-# Интерпретатор
-# ============================================================================
+# сам анализатор
 Env = Optional[dict]
 
 
@@ -159,7 +152,7 @@ class Analyzer:
         self.overall: dict[str, object] = {}
         self.record = True
 
-    # ---------- служебное ----------
+    # вспомогательные функции
     def _text(self, node) -> str:
         return self.lines[node.lineno - 1].strip()
 
@@ -210,7 +203,7 @@ class Analyzer:
             return a is b
         return a == b
 
-    # ---------- выражения ----------
+    # выражения
     def eval(self, node, env: dict, lineno: int):
         d = self.d
         if isinstance(node, ast.Constant) and isinstance(node.value, int):
@@ -239,7 +232,7 @@ class Analyzer:
             return result
         raise NotImplementedError(f"выражение не поддерживается: {ast.dump(node)}")
 
-    # ---------- условия ----------
+    # условия if и while
     _flip = {"<": ">", "<=": ">=", ">": "<", ">=": "<=", "==": "==", "!=": "!="}
     _negate = {"<": ">=", "<=": ">", ">": "<=", ">=": "<", "==": "!=", "!=": "=="}
     _ops = {ast.Lt: "<", ast.LtE: "<=", ast.Gt: ">", ast.GtE: ">=", ast.Eq: "==", ast.NotEq: "!="}
@@ -251,11 +244,11 @@ class Analyzer:
             return self.refine_cond(test.operand, env, not positive)
         if isinstance(test, ast.BoolOp):
             conj = isinstance(test.op, ast.And)
-            if conj == positive:        # And истинно / Or ложно: все операнды обязаны выполняться
+            if conj == positive:        # все части условия должны выполняться
                 for v in test.values:
                     env = self.refine_cond(v, env, positive)
                 return env
-            result = None               # And ложно / Or истинно: хотя бы один
+            result = None               # достаточно, чтобы выполнилась одна часть
             current = env
             for v in test.values:
                 result = self.join_env(result, self.refine_cond(v, current, positive))
@@ -269,7 +262,7 @@ class Analyzer:
             elif isinstance(right, ast.Name) and isinstance(left, ast.Constant):
                 name, const, op = right.id, left.value, self._flip[op]
             else:
-                return dict(env)        # сравнение двух переменных не уточняем (безопасное приближение)
+                return dict(env)        # две переменные друг с другом не сравниваем, ничего не уточняем
             if not positive:
                 op = self._negate[op]
             refined = self.d.refine(env[name], op, const)
@@ -280,7 +273,7 @@ class Analyzer:
             return new
         return dict(env)
 
-    # ---------- операторы ----------
+    # операторы
     def exec_block(self, stmts, env: Env) -> Env:
         for s in stmts:
             if env is None:
@@ -326,7 +319,7 @@ class Analyzer:
             t_out = self.exec_block(s.body, then_env) if then_env is not None else None
             e_out = self.exec_block(s.orelse, else_env) if else_env is not None else None
             env = self.join_env(t_out, e_out)
-            if env is not None and (s.orelse or True):
+            if env is not None:
                 end_line = max(getattr(n, "end_lineno", s.lineno) for n in ast.walk(s) if hasattr(n, "end_lineno"))
                 if self.record:
                     shown = {n: env[n] for n in names if n in env}
@@ -359,14 +352,14 @@ class Analyzer:
             self.log.append({"line": s.lineno, "text": self._text(s), "event": "инвариант цикла (неподвижная точка)", "vars": {n: head[n] for n in names if n in head}})
             body_in = self.refine_cond(s.test, head, True)
             self._emit(s, "тело цикла (условие истинно)", body_in, self._tested(s.test))
-            self.exec_block(s.body, body_in) if body_in is not None else None   # финальный записывающий проход
+            self.exec_block(s.body, body_in) if body_in is not None else None   # ещё раз проходим по телу, чтобы записать итоговые состояния
             self._note_overall(head)
         exit_env = self.refine_cond(s.test, head, False)
         self._emit(s, "выход из цикла (условие ложно)", exit_env, names)
         self._note_overall(exit_env)
         return exit_env
 
-    # ---------- запуск ----------
+    # запуск анализа
     def run(self):
         d = self.d
         env = {p: d.top() for p in self.params}
@@ -376,28 +369,26 @@ class Analyzer:
         return final
 
 
-# ============================================================================
-# Вывод
-# ============================================================================
+# вывод результата
 def render_text(an: Analyzer) -> str:
     d = an.d
-    out = [f"Абстрактная интерпретация, область: {d.name}", "=" * 78]
+    out = [f"Абстрактная интерпретация, область: {d.name}", ""]
     for e in an.log:
         vars_text = "; ".join(f"{k} = {d.fmt(v)}" for k, v in e["vars"].items())
         if e.get("dead"):
             vars_text = "ветка недостижима (⊥)"
         out.append(f"{e['line']:>3} | {e['text']:<34} | {e['event']}: {vars_text}")
-    out.append("=" * 78)
+    out.append("")
     for lp in an.loops:
         out.append(f"Цикл (строка {lp['line']}): итерации приближения инварианта")
         for i, h in enumerate(lp["history"]):
             out.append(f"   шаг {i}: " + "; ".join(f"{n} = {d.fmt(h[n])}" for n in lp["names"] if n in h))
-    out.append("-" * 78)
+    out.append("")
     if an.exit_env:
         out.append("Состояние в точке return (после всех операторов):")
         for name, v in an.exit_env.items():
             out.append(f"   {name:<6} {d.fmt(v)}")
-        out.append("-" * 78)
+        out.append("")
     out.append("Значения переменных на всех точках программы (объединение):")
     for name, v in an.overall.items():
         out.append(f"   {name:<6} {d.fmt(v)}")
