@@ -42,7 +42,7 @@ python3 -m unittest discover -s tests -v
 
 ```text
 ----------------------------------------------------------------------
-Ran 13 tests in 0.128s
+Ran 12 tests in 0.104s
 
 OK
 ```
