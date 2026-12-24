@@ -81,4 +81,3 @@ python3 05_abstract_interpretation/analyzer.py
 ```
 
 ![Анализ знаков](screens/02_analysis.png)
-![Анализ знаков](screens/5.png)
