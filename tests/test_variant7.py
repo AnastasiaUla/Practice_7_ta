@@ -2,8 +2,12 @@ import pathlib
 import sys
 import unittest
 
-ROOT = pathlib.Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "3. Исходный код программной реализации"))
+# тест находит нужные файлы и в репозитории (по папкам), и если всё лежит в одной папке
+HERE = pathlib.Path(__file__).resolve().parent
+ROOT = HERE.parent
+FOLDERS = [HERE, ROOT, ROOT / "03_source_code", ROOT / "05_abstract_interpretation"]
+for folder in FOLDERS:
+    sys.path.insert(0, str(folder))
 
 from recursive import P, S, Z, compose, mu, mu_bounded, prim_rec  # noqa: E402
 import variant7 as v7  # noqa: E402

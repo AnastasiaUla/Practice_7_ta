@@ -2,13 +2,17 @@ import pathlib
 import sys
 import unittest
 
-ROOT = pathlib.Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "5. Результаты абстрактной интерпретации"))
+# тест находит нужные файлы и в репозитории (по папкам), и если всё лежит в одной папке
+HERE = pathlib.Path(__file__).resolve().parent
+ROOT = HERE.parent
+FOLDERS = [HERE, ROOT, ROOT / "03_source_code", ROOT / "05_abstract_interpretation"]
+for folder in FOLDERS:
+    sys.path.insert(0, str(folder))
 
 from analyzer import Analyzer, SignDomain  # noqa: E402
 from procedure import fraction_kind  # noqa: E402
 
-SOURCE = (ROOT / "5. Результаты абстрактной интерпретации" / "procedure.py").read_text(encoding="utf-8")
+SOURCE = next(f / "procedure.py" for f in FOLDERS if (f / "procedure.py").exists()).read_text(encoding="utf-8")
 
 
 def observed_values(first, second):
